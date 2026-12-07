@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+
+fail() { printf 'mkmod: %s\n' "$*" >&2; exit 1; }
+
+if [[ $# -eq 1 && ( $1 == --help || $1 == -h ) ]]; then
+    printf '%s\n' \
+        'Usage: mkmod' \
+        'Create a split Fabric mod project in the current directory.' \
+        'Choose a Minecraft version with Up/Down and Enter, or pipe its exact version.' \
+        'Use 2-64 ASCII letters, digits, hyphens or underscores, starting with a letter.' \
+        'The mod ID and package suffix use lowercase and replace hyphens with underscores.'
+    exit 0
+fi
+[[ $# -eq 0 ]] || fail 'Unexpected arguments; run mkmod --help.'
+
+printf 'Project name: '
+IFS= read -r name || fail 'No project name entered.'
+[[ $name =~ ^[A-Za-z][A-Za-z0-9_-]{1,63}$ ]] || \
+    fail 'Invalid project name; run mkmod --help for naming rules.'
+mod_id=$(printf '%s' "$name" | tr '[:upper:]-' '[:lower:]_')
+case "$mod_id" in
+    abstract|assert|boolean|break|byte|case|catch|char|class|const|continue|default|do|double|else|enum|extends|false|final|finally|float|for|goto|if|implements|import|instanceof|int|interface|long|native|new|null|package|private|protected|public|return|short|static|strictfp|super|switch|synchronized|this|throw|throws|transient|true|try|void|volatile|while)
+        fail 'The project name becomes a reserved Java word.' ;;
+esac
+
+versions=(1.21.11 26.1.2 26.2 26.3)
+select_version() {
+    local selected=0 count=${#versions[@]} i mapping key prefix direction
+    local green='' yellow='' reset=''
+    if [[ -z ${NO_COLOR:-} ]]; then
+        green=$'\e[32m' yellow=$'\e[33m' reset=$'\e[0m'
+    fi
+    printf 'Minecraft version: %s↑/↓ to move · Enter to select%s\n' "$yellow" "$reset"
+    while :; do
+        for i in "${!versions[@]}"; do
+            mapping=Mojang
+            [[ ${versions[i]} != 1.21.11 ]] || mapping=Yarn
+            printf '\r\033[2K'
+            if [[ $i -eq $selected ]]; then
+                printf '%s▶ %s (%s)%s\n' "$green" "${versions[i]}" "$mapping" "$reset"
+            else
+                printf '  %s (%s)\n' "${versions[i]}" "$mapping"
+            fi
+        done
+        while :; do
+            IFS= read -rsn1 key || fail 'No Minecraft version selected.'
+            if [[ -z $key ]]; then
+                version=${versions[selected]}
+                return
+            fi
+            [[ $key == $'\e' ]] || continue
+            IFS= read -rsn1 -t 1 prefix || continue
+            [[ $prefix == '[' || $prefix == O ]] || continue
+            IFS= read -rsn1 -t 1 direction || continue
+            case "$direction" in
+                A) selected=$(( (selected + count - 1) % count )); break ;;
+                B) selected=$(( (selected + 1) % count )); break ;;
+            esac
+        done
+        printf '\033[%sA' "$count"
+    done
+}
+
+if [[ -t 0 && -t 1 && ${TERM:-dumb} != dumb ]]; then
+    select_version
+else
+    printf 'Minecraft version (1.21.11, 26.1.2, 26.2, 26.3): '
+    IFS= read -r version || fail 'No Minecraft version selected.'
+fi
+case "$version" in
+    1.21.11) old_id=2111; old_class=TwoOneOneOne ;;
+    26.1.2) old_id=261; old_class=TwoSixOne ;;
+    26.2) old_id=262; old_class=TwoSixTwo ;;
+    26.3) old_id=263; old_class=TwoSixThree ;;
+    *) fail 'Invalid Minecraft version selection.' ;;
+esac
+
+base=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+template="$base/template-$version"
+[[ -d "$template" ]] || template="$base/../share/mkmod/template-$version"
+[[ -d "$template" ]] || fail "Template not found for Minecraft $version."
+
+dest="./$name"
+[[ ! -e "$dest" && ! -L "$dest" ]] || fail "Destination already exists: $name"
+mkdir "$dest"
+trap 'rm -rf -- "$dest"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+cp -R "$template"/{.gitattributes,.github,.gitignore,LICENSE,README.md,build.gradle,gradle.properties,gradle,gradlew,gradlew.bat,settings.gradle,src} "$dest/"
+
+rewrite() {
+    local file=$1
+    shift
+    sed "$@" "$file" > "$file.mkmod"
+    mv "$file.mkmod" "$file"
+}
+
+package="com.spectrasonic.$mod_id"
+for side in main client; do
+    java="$dest/src/$side/java/com/spectrasonic"
+    # Move the original subtree aside first so mod IDs like "client" or "mixin" work.
+    nest="$java/.mkmod-package"
+    mkdir "$nest"
+    if [[ $side == main ]]; then
+        mv "$java/$old_class.java" "$nest/ModMain.java"
+        mv "$java/mixin" "$nest/"
+    else
+        mv "$java/client/${old_class}Client.java" "$java/client/ModClient.java"
+        mv "$java/client" "$nest/"
+    fi
+    mv "$nest" "$java/$mod_id"
+    for file in "$java/$mod_id"/*.java "$java/$mod_id"/mixin/*.java \
+        "$java/$mod_id"/client/*.java "$java/$mod_id"/client/mixin/*.java; do
+        [[ -f "$file" ]] || continue
+        rewrite "$file" -e "s/com\.spectrasonic/$package/g" \
+            -e "s/${old_class}Client/ModClient/g" -e "s/$old_class/ModMain/g" \
+            -e "s/MOD_ID = \"$old_id\"/MOD_ID = \"$mod_id\"/"
+    done
+done
+
+main="$dest/src/main/resources"
+client="$dest/src/client/resources"
+mv "$main/assets/$old_id" "$main/assets/$mod_id"
+mv "$main/$old_id.mixins.json" "$main/$mod_id.mixins.json"
+mv "$client/$old_id.client.mixins.json" "$client/$mod_id.client.mixins.json"
+rewrite "$main/$mod_id.mixins.json" -e "s/com\.spectrasonic/$package/g"
+rewrite "$client/$mod_id.client.mixins.json" -e "s/com\.spectrasonic/$package/g"
+rewrite "$main/fabric.mod.json" \
+    -e "s/${old_class}Client/ModClient/g" -e "s/$old_class/ModMain/g" \
+    -e "s/com\.spectrasonic/$package/g" \
+    -e "s/\"id\": \"$old_id\"/\"id\": \"$mod_id\"/" \
+    -e "s@assets/$old_id/@assets/$mod_id/@" \
+    -e "s/$old_id\.mixins\.json/$mod_id.mixins.json/" \
+    -e "s/$old_id\.client\.mixins\.json/$mod_id.client.mixins.json/" \
+    -e "s/\"name\": \"$old_id\"/\"name\": \"$name\"/"
+rewrite "$dest/build.gradle" -e "s/\"$old_id\" {/\"$mod_id\" {/"
+rewrite "$dest/settings.gradle" -e "s/rootProject\.name = '$old_id'/rootProject.name = '$mod_id'/"
+rewrite "$dest/gradle.properties" -e "s/^group=com\.spectrasonic$/group=$package/"
+rewrite "$dest/README.md" -e "s/^# $old_id$/# $name/"
+chmod +x "$dest/gradlew"
+trap - EXIT INT TERM
+printf 'Created %s (Minecraft %s).\n' "$name" "$version"
