@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MENU = (
     'Project name: Minecraft version (1.21.11, 26.1.2, 26.2, 26.3): '
 )
+VERSION_PROMPT = 'Minecraft version (1.21.11, 26.1.2, 26.2, 26.3): '
 VERSIONS = (
     ('1.21.11', '2111', '21', '0.141.7+1.21.11'),
     ('26.1.2', '261', '25', '0.155.4+26.1.2'),
@@ -146,6 +147,16 @@ class MkmodTest(unittest.TestCase):
                     self.assertEqual((project / path).read_bytes(), (template / path).read_bytes())
                 self.assertTrue(os.access(project / 'gradlew', os.X_OK))
 
+    def test_name_and_version_arguments_skip_their_prompts(self):
+        self.assert_result(self.run_cli('', (ROOT / 'mkmod', 'Arg-Mod', '26.3')), 0,
+                           'Created Arg-Mod (Minecraft 26.3).\n')
+        self.assert_result(self.run_cli('26.2\n', (ROOT / 'mkmod', 'Half-Mod')), 0,
+                           VERSION_PROMPT + 'Created Half-Mod (Minecraft 26.2).\n')
+        self.assertIn('minecraft_version=26.3\n',
+                      (self.cwd / 'Arg-Mod' / 'gradle.properties').read_text())
+        self.assertIn('minecraft_version=26.2\n',
+                      (self.cwd / 'Half-Mod' / 'gradle.properties').read_text())
+
     def test_installed_command_uses_copied_templates(self):
         source = self.root / 'checkout'
         source.mkdir()
@@ -172,15 +183,21 @@ class MkmodTest(unittest.TestCase):
         destination.mkdir()
         marker = destination / 'keep.txt'
         marker.write_text('keep\n')
-        for user_input, prompt, message in (
-            ('../Outside\n', 'Project name: ', 'Invalid project name; run mkmod --help for naming rules.'),
-            ('Class\n', 'Project name: ', 'The project name becomes a reserved Java word.'),
-            ('Test-Mod\n2\n', MENU, 'Invalid Minecraft version selection.'),
-            ('Test-Mod\n', MENU, 'No Minecraft version selected.'),
-            ('Existing\n1.21.11\n', MENU, 'Destination already exists: Existing'),
+        for user_input, command, prompt, message in (
+            ('../Outside\n', (), 'Project name: ', 'Invalid project name; run mkmod --help for naming rules.'),
+            ('Class\n', (), 'Project name: ', 'The project name becomes a reserved Java word.'),
+            ('Test-Mod\n2\n', (), MENU, 'Invalid Minecraft version selection.'),
+            ('Test-Mod\n', (), MENU, 'No Minecraft version selected.'),
+            ('Existing\n1.21.11\n', (), MENU, 'Destination already exists: Existing'),
+            ('', ('../Outside', '26.3'), '', 'Invalid project name; run mkmod --help for naming rules.'),
+            ('', ('Class', '26.3'), '', 'The project name becomes a reserved Java word.'),
+            ('', ('Arg-Mod', '2'), '', 'Invalid Minecraft version selection.'),
+            ('', ('Arg-Mod', '26.3', 'extra'), '', 'Unexpected arguments; run mkmod --help.'),
+            ('', ('Existing', '26.3'), '', 'Destination already exists: Existing'),
         ):
-            with self.subTest(input=user_input):
-                self.assert_result(self.run_cli(user_input), 1, prompt, f'mkmod: {message}\n')
+            with self.subTest(input=user_input, args=command):
+                self.assert_result(self.run_cli(user_input, (ROOT / 'mkmod', *command)), 1,
+                                   prompt, f'mkmod: {message}\n')
                 self.assertEqual(list(self.root.iterdir()), [self.cwd])
                 self.assertEqual(list(self.cwd.iterdir()), [destination])
                 self.assertEqual(list(destination.iterdir()), [marker])

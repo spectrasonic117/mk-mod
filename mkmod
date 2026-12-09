@@ -6,17 +6,22 @@ fail() { printf 'mkmod: %s\n' "$*" >&2; exit 1; }
 
 if [[ $# -eq 1 && ( $1 == --help || $1 == -h ) ]]; then
     printf '%s\n' \
-        'Usage: mkmod' \
+        'Usage: mkmod [NAME [VERSION]]' \
         'Create a split Fabric mod project in the current directory.' \
-        'Choose a Minecraft version with Up/Down and Enter, or pipe its exact version.' \
+        'NAME skips the name prompt; VERSION (1.21.11, 26.1.2, 26.2, 26.3) skips the version prompt.' \
+        'Without VERSION, choose it with Up/Down and Enter, or pipe its exact version.' \
         'Use 2-64 ASCII letters, digits, hyphens or underscores, starting with a letter.' \
         'The mod ID and package suffix use lowercase and replace hyphens with underscores.'
     exit 0
 fi
-[[ $# -eq 0 ]] || fail 'Unexpected arguments; run mkmod --help.'
+[[ $# -le 2 ]] || fail 'Unexpected arguments; run mkmod --help.'
 
-printf 'Project name: '
-IFS= read -r name || fail 'No project name entered.'
+if [[ $# -ge 1 ]]; then
+    name=$1
+else
+    printf 'Project name: '
+    IFS= read -r name || fail 'No project name entered.'
+fi
 [[ $name =~ ^[A-Za-z][A-Za-z0-9_-]{1,63}$ ]] || \
     fail 'Invalid project name; run mkmod --help for naming rules.'
 mod_id=$(printf '%s' "$name" | tr '[:upper:]-' '[:lower:]_')
@@ -63,7 +68,9 @@ select_version() {
     done
 }
 
-if [[ -t 0 && -t 1 && ${TERM:-dumb} != dumb ]]; then
+if [[ $# -ge 2 ]]; then
+    version=$2
+elif [[ -t 0 && -t 1 && ${TERM:-dumb} != dumb ]]; then
     select_version
 else
     printf 'Minecraft version (1.21.11, 26.1.2, 26.2, 26.3): '
@@ -89,6 +96,19 @@ trap 'rm -rf -- "$dest"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 cp -R "$template"/{.gitattributes,.github,.gitignore,LICENSE,README.md,build.gradle,gradle.properties,gradle,gradlew,gradlew.bat,settings.gradle,src} "$dest/"
+
+# Every skill folder in skills/ goes into both agent directories.
+skills_src="$base/skills"
+[[ -d $skills_src ]] || skills_src="$base/../share/mkmod/skills"
+mkdir -p "$dest/.agents/skills" "$dest/.claude/skills"
+if [[ -d $skills_src ]]; then
+    for skill in "$skills_src"/*/; do
+        [[ -d $skill ]] || continue
+        for target in .agents/skills .claude/skills; do
+            cp -R "${skill%/}" "$dest/$target/"
+        done
+    done
+fi
 
 rewrite() {
     local file=$1

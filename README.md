@@ -11,9 +11,9 @@ make install
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Then run `mkmod` from the directory where the project should be created. Enter a name, move the `▶` marker with **↑ / ↓**, and press **Enter** to confirm the Minecraft version. Set `NO_COLOR=1` to keep the selector without colors. You can also run `./mkmod` from this checkout without installing.
+Then run `mkmod` from the directory where the project should be created. Run `mkmod My-Mod 26.3` to skip both prompts, or `mkmod My-Mod` to be asked only for the Minecraft version. With no arguments, enter a name, move the `▶` marker with **↑ / ↓**, and press **Enter** to confirm the Minecraft version. Set `NO_COLOR=1` to keep the selector without colors. You can also run `./mkmod` from this checkout without installing.
 
-For non-interactive use, pass the name and the exact Minecraft version on separate lines: `printf 'My-Mod\n26.3\n' | mkmod`.
+For scripted use, pass everything as arguments: `mkmod My-Mod 26.3`. If you omit the version and stdin is not a terminal, it is read as one line: `printf '26.3\n' | mkmod My-Mod`.
 
 `make install` copies the command into `~/.local/bin` and the four templates into `~/.local/share/mkmod`. The installed command does not need the checkout or network access to generate a project. Use `make install PREFIX=/absolute/path` to install elsewhere.
 

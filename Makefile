@@ -10,6 +10,11 @@ install:
 		install -d "$$destination"; \
 		(cd "$$template" && cp -R $(TEMPLATE_FILES) "$$destination/"); \
 	done
+	@set -e; if [ -d skills ]; then \
+		destination="$(DESTDIR)$(PREFIX)/share/mkmod/skills"; \
+		install -d "$$destination"; \
+		for skill in skills/*/; do cp -R "$${skill%/}" "$$destination/"; done; \
+	fi
 	install -m 755 mkmod "$(DESTDIR)$(PREFIX)/bin/mkmod"
 
 test:
