@@ -1,0 +1,26 @@
+{
+  "model": {
+    "type": "minecraft:select",
+    "property": "minecraft:custom_model_data",
+    "cases": [
+      {
+        "when": "oro",
+        "model": {
+          "type": "minecraft:model",
+          "model": "mipack:item/ficha_oro"
+        }
+      },
+      {
+        "when": "plata",
+        "model": {
+          "type": "minecraft:model",
+          "model": "mipack:item/ficha_plata"
+        }
+      }
+    ],
+    "fallback": {
+      "type": "minecraft:model",
+      "model": "mipack:item/ficha"
+    }
+  }
+}

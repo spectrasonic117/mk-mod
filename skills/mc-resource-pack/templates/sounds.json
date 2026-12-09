@@ -1,0 +1,25 @@
+{
+  "entity.player.hurt": {
+    "replace": false,
+    "subtitle": "subtitles.entity.player.hurt",
+    "sounds": [
+      "damage/hit1",
+      "damage/hit2",
+      {
+        "name": "mipack:damage/hit4",
+        "volume": 1.0,
+        "pitch": 1.0,
+        "weight": 2
+      }
+    ]
+  },
+  "musica.tema": {
+    "subtitle": "subtitles.mipack.musica.tema",
+    "sounds": [
+      {
+        "name": "mipack:musica/tema",
+        "stream": true
+      }
+    ]
+  }
+}
